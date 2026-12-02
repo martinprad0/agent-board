@@ -1,0 +1,12 @@
+[Unit]
+Description=Publish the agent board to its public read-only copy
+After=agent-board.service
+
+[Service]
+Environment=BOARD_RELAY=https://board.example.com/read-only/push
+ExecStart=/usr/bin/python3 -B %h/agent-board/readonly/publish.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

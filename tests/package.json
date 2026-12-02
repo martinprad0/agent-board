@@ -1,0 +1,7 @@
+{
+  "name": "agent-board-tests",
+  "private": true,
+  "description": "Browser tests for board.html in jsdom with a fake server. npm install once, then npm test.",
+  "scripts": {"test": "node drop-and-composer.test.js && node directory-and-windows.test.js && node copy-paste.test.js && node window-keys.test.js && node nav-keys.test.js && node resize-push.test.js && node shrink-category.test.js && node read-only.test.js && node edge-wheel.test.js && node grow-size-rename.test.js && node program-folder.test.js && node body-focus.test.js && node active-agents.test.js && node scroll-lock.test.js && node redraw-keep.test.js && node copy-unwrap.test.js && node ws-settings.test.js && python3 prompt-parse.test.py && python3 -B usage-plan.test.py && python3 -B agent-rows.test.py"},
+  "devDependencies": {"jsdom": "24.1.3"}
+}

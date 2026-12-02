@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Show the desktop's folder chooser (through the XDG portal) and print the chosen path.
+
+Usage: pick-folder [START_FOLDER]
+Prints nothing and exits 1 when the dialog is cancelled.
+"""
+import os
+import secrets
+import sys
+
+from gi.repository import Gio, GLib
+
+PORTAL = "org.freedesktop.portal.Desktop"
+PATH = "/org/freedesktop/portal/desktop"
+
+
+def main():
+    start = os.path.expanduser(sys.argv[1]) if len(sys.argv) > 1 else ""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    token = "board" + secrets.token_hex(6)
+    sender = bus.get_unique_name()[1:].replace(".", "_")
+    handle = f"{PATH}/request/{sender}/{token}"
+    loop = GLib.MainLoop()
+    result = {}
+
+    def on_response(_conn, _sender, _path, _iface, _signal, params):
+        code, res = params.unpack()
+        if code == 0 and res.get("uris"):
+            result["path"] = Gio.File.new_for_uri(res["uris"][0]).get_path()
+        loop.quit()
+
+    bus.signal_subscribe(PORTAL, "org.freedesktop.portal.Request", "Response", handle,
+                         None, Gio.DBusSignalFlags.NO_MATCH_RULE, on_response)
+    opts = {"handle_token": GLib.Variant("s", token), "directory": GLib.Variant("b", True),
+            "modal": GLib.Variant("b", True), "accept_label": GLib.Variant("s", "Select")}
+    if start and os.path.isdir(start):
+        opts["current_folder"] = GLib.Variant("ay", start.encode() + b"\0")
+    bus.call_sync(PORTAL, PATH, "org.freedesktop.portal.FileChooser", "OpenFile",
+                  GLib.Variant("(ssa{sv})", ("", "Choose the project folder", opts)),
+                  None, Gio.DBusCallFlags.NONE, -1, None)
+    loop.run()
+    if not result.get("path"):
+        sys.exit(1)
+    print(result["path"])
+
+
+if __name__ == "__main__":
+    main()

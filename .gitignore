@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+data/
+coord/
+mail/
+tests/node_modules/
+tests/package-lock.json

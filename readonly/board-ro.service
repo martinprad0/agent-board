@@ -1,0 +1,13 @@
+[Unit]
+Description=Public read-only copy of the agent board (relay)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/board-ro
+ExecStart=/usr/bin/python3 %h/board-ro/relay.py
+Environment=RELAY_PORT=8097
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

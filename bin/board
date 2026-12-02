@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""board: how agents work with the agent board.
+
+Every command goes to the board server's agent API with your own key ($BOARD_AGENT_TOKEN, set when the
+board starts you). The server checks each request against the control links drawn on the board.
+Run `board --help` for the commands; the agent-board skill explains how to use them.
+"""
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+MODELS = ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.1"]
+
+
+def call(method, path, body=None, query=None):
+    token = os.environ.get("BOARD_AGENT_TOKEN")
+    if not token:
+        sys.exit("No agent key ($BOARD_AGENT_TOKEN). Only agents the board starts can use this command. "
+                 "Ask the human to press Link for you on the board.")
+    url = os.environ.get("BOARD_URL", "http://127.0.0.1:8766").rstrip("/") + "/agent-api" + path
+    if query:
+        url += "?" + urllib.parse.urlencode(query)
+    req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.load(e).get("error")
+        except ValueError:
+            msg = None
+        sys.exit(msg or f"The board answered {e.code}.")
+    except urllib.error.URLError:
+        sys.exit("The board server isn't running. Tell the human.")
+
+
+def text_arg(parts):
+    return sys.stdin.read() if parts == ["-"] else " ".join(parts)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="board", description="Work with the agent board: your status, context and skills.")
+    ap.add_argument("--json", action="store_true", help="print the raw API answer")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("whoami", help="your coordination text")
+    p = sub.add_parser("status", help="publish your status, which the human reads on the board")
+    p.add_argument("text", nargs="+", help="status text, or - to read stdin")
+    sub.add_parser("skills", help="the board's skill library, the global skills, and the ones you get")
+    p = sub.add_parser("skill-add", help="give yourself a library skill or folder")
+    p.add_argument("path", help="library path, as `skills` lists it")
+    p = sub.add_parser("skill-remove", help="take a skill or folder away from yourself")
+    p.add_argument("path")
+    p = sub.add_parser("flush", help="clear or compact yourself once your turn ends (optionally wake yourself with --then)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--clear", dest="mode", action="store_const", const="clear", help="empty context (default)")
+    g.add_argument("--compact", dest="mode", action="store_const", const="compact", help="summarize the conversation")
+    g.add_argument("--cancel", action="store_true", help="cancel a queued flush")
+    p.add_argument("--then", default="", help="text typed in afterwards; without it you stay idle until the human writes")
+    sub.add_parser("usage", help="plan usage, and your context size and spend")
+    a = ap.parse_args()
+
+    if a.cmd == "whoami":
+        r = call("GET", "/me")
+        out = r["coordination"]
+    elif a.cmd == "status":
+        r = call("POST", "/status", {"text": text_arg(a.text)})
+        out = r["message"]
+    elif a.cmd == "skills":
+        r = call("GET", "/skills")
+        yours = set(r["yours"])
+        lines = [("  " * x["depth"]) + x["path"].split("/")[-1] + ("/" if x["kind"] == "folder" else "")
+                 + f"  [{x['path']}]" + (" (global)" if x["global"] else "") + (" (yours)" if x["path"] in yours else "")
+                 + (f": {x['desc'][:100]}" if x.get("desc") else "") for x in r["library"]]
+        out = "\n".join(lines) or "The skill library is empty."
+        out += "\n\nYou get: " + (", ".join(r["loaded"]) or "no skills")
+    elif a.cmd in ("skill-add", "skill-remove"):
+        r = call("POST", "/skill", {"path": a.path, "on": a.cmd == "skill-add"})
+        out = r["message"]
+    elif a.cmd == "flush":
+        r = call("POST", "/flush", {"mode": a.mode or "clear", "resume": a.then, "cancel": a.cancel})
+        out = r["message"]
+    elif a.cmd == "usage":
+        r = call("GET", "/usage")
+        p = r.get("plan") or {}
+        pct = lambda k: f"{p[k]['pct']:.0f}%" if p.get(k) else "unknown"
+        out = f"Plan: 5-hour window {pct('five')}, week {pct('week')}.\n"
+        out += f"All Claude Code use on this computer: ${r['fiveHourUSD']:.2f} in 5 hours, ${r['weekUSD']:.2f} this week (API prices).\n"
+        for x in r["agents"]:
+            ctx = f"{x['context'] / 1000:.0f}k tokens of context" if x.get("context") is not None else "no context yet"
+            out += f"- {x['name']} ({x['id']}): {ctx}, ${x['fiveHourUSD']:.2f} in 5 hours, ${x['weekUSD']:.2f} this week\n"
+        out = out.rstrip()
+    else:
+        r = call("POST", "/" + a.cmd, {"id": a.id})
+        out = r["message"]
+    print(json.dumps(r, indent=1, ensure_ascii=False) if a.json else out)
+
+
+if __name__ == "__main__":
+    main()
